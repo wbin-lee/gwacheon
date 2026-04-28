@@ -29,8 +29,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from chance import CHUCHEOM_RATIO, NO_HOUSE_PRIORITY  # noqa: E402
 from demand import (  # noqa: E402
-    PriceScenario,
-    SpecialPriceScenario,
     estimate_competition_ratio,
     estimate_special_ratio,
 )
@@ -38,54 +36,102 @@ from demand import (  # noqa: E402
 DEFAULT_N = 10_000
 
 
-def _sample_params(rng: random.Random) -> dict:
-    return {
-        "comp_multiplier":     rng.lognormvariate(0.0, 0.4),
-        "local_share":         rng.betavariate(6, 14),   # 특공 해당지역 축소용 (mean ≈ 0.30)
-        "sinhon_multiplier":   rng.lognormvariate(0.0, 0.3),
-        "nh_share":            rng.betavariate(8, 2),
-    }
+Params = tuple[float, float, float, float]
+# (comp_multiplier, local_share, sinhon_multiplier, nh_share)
 
 
-def _simulate_general(g: PriceScenario, params: dict) -> float:
-    size = g.size_category
-    comp = estimate_competition_ratio(size, g.discount_ratio) * params["comp_multiplier"]
-    applicants = int(comp * g.general_supply)
-    nh = int(applicants * params["nh_share"])
-    oth = applicants - nh
-    chucheom = int(g.general_supply * CHUCHEOM_RATIO["speculation"][size])
-    first = int(chucheom * NO_HOUSE_PRIORITY)
-    second = chucheom - first
-    p1 = min(1.0, first / max(1, nh))
-    pool2 = max(0, nh - first) + oth
-    p2 = min(1.0, second / max(1, pool2))
-    return p1 + (1 - p1) * p2
+def sample_params(n: int = DEFAULT_N, seed: int = 42) -> list[Params]:
+    """불확실성 변수 샘플링 (시나리오간 공정 비교를 위해 공통 난수 스트림 사용).
 
-
-def _simulate_special(s: SpecialPriceScenario, params: dict) -> float:
-    base = estimate_special_ratio(s.supply_type, s.discount_ratio)
-    if s.supply_type == "sinhon":
-        base = base * params["sinhon_multiplier"]
-    total_applicants = int(base * s.total_slots)
-    pool = max(1, total_applicants - int(0.70 * s.total_slots))
-    if s.local_eligible:
-        pool = max(1, int(pool * params["local_share"]))
-    chucheom = int(s.total_slots * 0.30)
-    return min(1.0, chucheom / pool)
-
-
-def simulate_choice(choice, params: dict) -> float:
-    p_sp = _simulate_special(choice.special, params) if choice.special else 0.0
-    p_gen = _simulate_general(choice.general, params) if choice.general else 0.0
-    return p_sp + (1 - p_sp) * p_gen
-
-
-def run_mc(choice, n: int = DEFAULT_N, seed: int = 42) -> dict:
+    기존 구현은 시나리오마다 같은 seed로 RNG를 재생성해 동일한 샘플을 반복 생성했는데,
+    이는 성능상 낭비가 커서 한 번만 샘플링해 재사용한다.
+    """
     rng = random.Random(seed)
-    samples = [simulate_choice(choice, _sample_params(rng)) for _ in range(n)]
+    out: list[Params] = []
+    for _ in range(n):
+        out.append((
+            rng.lognormvariate(0.0, 0.4),
+            rng.betavariate(6, 14),        # 특공 해당지역 축소용 (mean ≈ 0.30)
+            rng.lognormvariate(0.0, 0.3),
+            rng.betavariate(8, 2),
+        ))
+    return out
+
+
+def run_mc(choice, n: int = DEFAULT_N, seed: int = 42, params: list[Params] | None = None) -> dict:
+    """단일 시나리오 몬테카를로 결과.
+
+    `params`를 주면(권장) 시나리오 간 공통 샘플을 재사용해 성능과 비교 안정성을 얻는다.
+    """
+    if params is None:
+        params = sample_params(n=n, seed=seed)
+    n = len(params)
+
+    # --- 시나리오별 상수는 루프 밖에서 미리 계산 (가장 큰 성능 이득) -------------
+    g = choice.general
+    if g is not None:
+        g_supply = g.general_supply
+        g_size = g.size_category
+        g_base_ratio = estimate_competition_ratio(g_size, g.discount_ratio)
+        g_chucheom = int(g_supply * CHUCHEOM_RATIO["speculation"][g_size])
+        g_first = int(g_chucheom * NO_HOUSE_PRIORITY)
+        g_second = g_chucheom - g_first
+        has_general = True
+    else:
+        g_supply = 0
+        g_base_ratio = 0.0
+        g_first = 0
+        g_second = 0
+        has_general = False
+
+    sp = choice.special
+    if sp is not None:
+        sp_total = sp.total_slots
+        sp_type = sp.supply_type
+        sp_base_ratio = estimate_special_ratio(sp_type, sp.discount_ratio)
+        sp_local = sp.local_eligible
+        sp_pool_cut = int(0.70 * sp_total)
+        sp_chucheom = int(0.30 * sp_total)
+        has_special = True
+    else:
+        sp_total = 0
+        sp_type = "sinhon"
+        sp_base_ratio = 0.0
+        sp_local = False
+        sp_pool_cut = 0
+        sp_chucheom = 0
+        has_special = False
+
+    min_ = min
+    max_ = max
+
+    samples: list[float] = []
+    append = samples.append
+    for comp_multiplier, local_share, sinhon_multiplier, nh_share in params:
+        p_sp = 0.0
+        if has_special:
+            base = sp_base_ratio * sinhon_multiplier if sp_type == "sinhon" else sp_base_ratio
+            total_applicants = int(base * sp_total)
+            pool = max_(1, total_applicants - sp_pool_cut)
+            if sp_local:
+                pool = max_(1, int(pool * local_share))
+            p_sp = min_(1.0, sp_chucheom / pool)
+
+        p_gen = 0.0
+        if has_general:
+            applicants = int((g_base_ratio * comp_multiplier) * g_supply)
+            nh = int(applicants * nh_share)
+            oth = applicants - nh
+            p1 = min_(1.0, g_first / max_(1, nh))
+            pool2 = max_(0, nh - g_first) + oth
+            p2 = min_(1.0, g_second / max_(1, pool2))
+            p_gen = p1 + (1 - p1) * p2
+
+        append(p_sp + (1 - p_sp) * p_gen)
+
     samples.sort()
     return {
-        "mean": sum(samples) / n,
+        "mean": sum(samples) / n,  # keep summation order identical to previous implementation
         "p05":  samples[int(n * 0.05)],
         "p25":  samples[int(n * 0.25)],
         "p50":  samples[int(n * 0.50)],
@@ -107,7 +153,8 @@ if __name__ == "__main__":
     print()
 
     choices = build_scenarios(use_sinhon=True)
-    results = [(c.label, run_mc(c, n=n)) for c in choices]
+    sampled = sample_params(n=n, seed=42)
+    results = [(c.label, run_mc(c, params=sampled)) for c in choices]
     results.sort(key=lambda x: -x[1]["p50"])
 
     header = f"{'시나리오':<48} | {'p05':>6} | {'p25':>6} | {'p50':>6} | {'p75':>6} | {'p95':>6} | {'mean':>6}"

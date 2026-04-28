@@ -49,6 +49,8 @@ class DualChoice:
     label: str
     special: Optional[SpecialPriceScenario]
     general: Optional[PriceScenario]
+    scenario_probability: float = 1.0   # 해당 분양가 시나리오 실현 확률
+    size_group: str = ""                # 같은 평형이지만 분양가 시나리오 분기 그룹 ("과천8·9 84")
 
     def expected(self, general_label: str = "base") -> dict:
         p_sp = 0.0
@@ -81,49 +83,63 @@ COMPLEX_CONFIG: dict = {
     # 분양가·시세·일반공급 세대수는 조합원 배정 추정 기반. 공고 시 교체 필요.
     # 특공 배분: 디에트르 기준 (신혼 26% / 생최 23%) × 평형별 공급 비례.
     "과천8·9": {
-        # 공고 계획 2,829세대 중 평형별 (사용자 제공): 59(245), 74(206), 84(1322), 94(529), 99(255), 119+(180)
-        # 조합원 배정 ~83% 가정 → 일반+특공 ~525세대
+        # 공식: 일반분양 631가구 / 평형 59(245) 74(206) 84(1322) 94(529) 99(255) 115+(181)
+        # 분양가상한제 미적용. 2026 하반기 일반분양.
+        #
+        # 2026-04 갱신: 프레스티어자이 공고 PDF 실측 기반 특공·일반 비율 보정
+        #   프레스티어자이 84 = 특공 42 / 일반 31 (특공:일반 = 58:42, 특공이 더 많음!)
+        #   신혼 13/42 = 31%, 생최 9/42 = 21% (디에트르 26/23%와 약간 다름)
+        #   이 비율을 과천8·9에 적용.
+        #
+        # 84 분양가 시나리오별 실현 확률 (조합 동향 기반 주관 추정):
+        #   관리처분 17.2억: P=0.10  (조합이 시장가 반영 안 할 가능성 낮음)
+        #   기본 22.0억:    P=0.55  (프레스티어자이 21.6억 수준 가장 현실적)
+        #   고   25.0억:    P=0.35  (디에이치 프리미엄·2년 상승)
         "special": {
-            "59":  {"sinhon": 11, "saeng_choe": 10},
-            "84":  {"sinhon": 23, "saeng_choe": 21},
-            "94":  {"sinhon": 10, "saeng_choe":  9},
-            "115": {"sinhon":  3, "saeng_choe":  2},
+            "59":  {"sinhon": 19, "saeng_choe": 13},
+            "74":  {"sinhon":  8, "saeng_choe":  5},
+            "84":  {"sinhon": 50, "saeng_choe": 34},   # 프레스티어자이 비율 반영
+            "94":  {"sinhon": 22, "saeng_choe": 15},
+            "99":  {"sinhon": 10, "saeng_choe":  7},
+            "115": {"sinhon":  8, "saeng_choe":  5},
         },
         "general": [
-            # (label,        size_key, size,       supply, sale,  market)
-            {"label": "59㎡",    "size_key": "59",  "size": "under_60", "supply":  66, "sale":  9.5, "market": 16.0},
-            {"label": "84㎡ 저", "size_key": "84",  "size": "60_to_85", "supply": 135, "sale": 13.5, "market": 22.0},
-            {"label": "84㎡ 고", "size_key": "84",  "size": "60_to_85", "supply": 135, "sale": 17.0, "market": 22.0},
-            {"label": "94㎡",    "size_key": "94",  "size": "over_85",  "supply":  57, "sale": 14.5, "market": 24.0},
-            {"label": "115㎡",   "size_key": "115", "size": "over_85",  "supply":  20, "sale": 17.5, "market": 29.0},
+            {"label": "59㎡",      "size_key": "59",  "size": "under_60", "supply":  35, "sale": 13.0, "market": 18.0, "prob": 1.00, "group": "과천8·9 59"},
+            {"label": "84㎡ 관리", "size_key": "84",  "size": "60_to_85", "supply": 118, "sale": 17.2, "market": 28.0, "prob": 0.10, "group": "과천8·9 84"},
+            {"label": "84㎡ 기본", "size_key": "84",  "size": "60_to_85", "supply": 118, "sale": 22.0, "market": 28.0, "prob": 0.55, "group": "과천8·9 84"},
+            {"label": "84㎡ 고",   "size_key": "84",  "size": "60_to_85", "supply": 118, "sale": 25.0, "market": 28.0, "prob": 0.35, "group": "과천8·9 84"},
+            {"label": "94㎡",      "size_key": "94",  "size": "over_85",  "supply":  51, "sale": 23.0, "market": 32.0, "prob": 1.00, "group": "과천8·9 94"},
+            {"label": "99㎡",      "size_key": "99",  "size": "over_85",  "supply":  24, "sale": 24.0, "market": 33.0, "prob": 1.00, "group": "과천8·9 99"},
+            {"label": "115㎡",     "size_key": "115", "size": "over_85",  "supply":  25, "sale": 27.0, "market": 36.0, "prob": 1.00, "group": "과천8·9 115"},
         ],
     },
     "과천5": {
-        # 계획 1,242세대, 조합원 800. 일반+특공 ~400세대 추정.
+        # 계획 1,242 / 조합원 800. 일반+특공 ~400 추정.
+        # 분양가 시나리오 확률: 저(13억)=30% / 고(16.5억)=70% — 과천8·9와 유사 가정
         "special": {
             "59":  {"sinhon": 8,  "saeng_choe": 5},
             "84":  {"sinhon": 30, "saeng_choe": 20},
             "115": {"sinhon": 10, "saeng_choe": 8},
         },
         "general": [
-            {"label": "59㎡",    "size_key": "59",  "size": "under_60", "supply": 10, "sale":  9.5, "market": 16.0},
-            {"label": "84㎡ 저", "size_key": "84",  "size": "60_to_85", "supply": 60, "sale": 13.0, "market": 22.0},
-            {"label": "84㎡ 고", "size_key": "84",  "size": "60_to_85", "supply": 60, "sale": 16.5, "market": 22.0},
-            {"label": "115㎡",   "size_key": "115", "size": "over_85",  "supply": 15, "sale": 18.0, "market": 28.0},
+            {"label": "59㎡",    "size_key": "59",  "size": "under_60", "supply": 10, "sale":  9.5, "market": 16.0, "prob": 1.00, "group": "과천5 59"},
+            {"label": "84㎡ 저", "size_key": "84",  "size": "60_to_85", "supply": 60, "sale": 13.0, "market": 22.0, "prob": 0.30, "group": "과천5 84"},
+            {"label": "84㎡ 고", "size_key": "84",  "size": "60_to_85", "supply": 60, "sale": 16.5, "market": 22.0, "prob": 0.70, "group": "과천5 84"},
+            {"label": "115㎡",   "size_key": "115", "size": "over_85",  "supply": 15, "sale": 18.0, "market": 28.0, "prob": 1.00, "group": "과천5 115"},
         ],
     },
     "과천10": {
-        # 계획 미정, 기존 632세대. 일반+특공 ~200세대 추정.
+        # 계획 미정, 기존 632. 일반+특공 ~200 추정. 분양가 동일 가정.
         "special": {
             "59":  {"sinhon": 5,  "saeng_choe": 3},
             "84":  {"sinhon": 20, "saeng_choe": 13},
             "115": {"sinhon": 8,  "saeng_choe": 5},
         },
         "general": [
-            {"label": "59㎡",    "size_key": "59",  "size": "under_60", "supply":  5, "sale":  9.5, "market": 16.0},
-            {"label": "84㎡ 저", "size_key": "84",  "size": "60_to_85", "supply": 40, "sale": 13.0, "market": 22.0},
-            {"label": "84㎡ 고", "size_key": "84",  "size": "60_to_85", "supply": 40, "sale": 16.5, "market": 22.0},
-            {"label": "115㎡",   "size_key": "115", "size": "over_85",  "supply": 10, "sale": 18.0, "market": 28.0},
+            {"label": "59㎡",    "size_key": "59",  "size": "under_60", "supply":  5, "sale":  9.5, "market": 16.0, "prob": 1.00, "group": "과천10 59"},
+            {"label": "84㎡ 저", "size_key": "84",  "size": "60_to_85", "supply": 40, "sale": 13.0, "market": 22.0, "prob": 0.30, "group": "과천10 84"},
+            {"label": "84㎡ 고", "size_key": "84",  "size": "60_to_85", "supply": 40, "sale": 16.5, "market": 22.0, "prob": 0.70, "group": "과천10 84"},
+            {"label": "115㎡",   "size_key": "115", "size": "over_85",  "supply": 10, "sale": 18.0, "market": 28.0, "prob": 1.00, "group": "과천10 115"},
         ],
     },
 }
@@ -164,8 +180,41 @@ def build_scenarios(use_sinhon: bool = True) -> list[DualChoice]:
                 label=f"[{cname}] {g['label']} ({g['sale']}억) + {sp_desc}",
                 special=sp,
                 general=gen,
+                scenario_probability=g.get("prob", 1.0),
+                size_group=g.get("group", f"{cname} {g['size_key']}"),
             ))
     return out
+
+
+def weighted_expected_by_group(choices: list[DualChoice]) -> list[dict]:
+    """같은 size_group(예: '과천8·9 84')의 분양가 시나리오를 P(실현) 가중 평균으로 통합."""
+    from collections import defaultdict
+    groups: dict[str, list[DualChoice]] = defaultdict(list)
+    for c in choices:
+        groups[c.size_group].append(c)
+    out = []
+    for group, members in groups.items():
+        total_prob = sum(m.scenario_probability for m in members)
+        if total_prob <= 0:
+            continue
+        weighted = 0.0
+        detail = []
+        for m in members:
+            r = m.expected()
+            w = m.scenario_probability / total_prob
+            weighted += w * r["p_combined"]
+            detail.append({
+                "label": m.label,
+                "prob": m.scenario_probability,
+                "p_combined": r["p_combined"],
+            })
+        out.append({
+            "group": group,
+            "weighted_p": weighted,
+            "total_scenario_prob": total_prob,
+            "members": detail,
+        })
+    return sorted(out, key=lambda x: -x["weighted_p"])
 
 
 def compare_special_types(slots_by_type: dict[str, int], discount_ratio: float = 0.40) -> list[dict]:
@@ -248,6 +297,28 @@ def _print_special_comparison() -> None:
         )
 
 
+def _print_weighted_groups(choices: list[DualChoice]) -> None:
+    """평형 단위 분양가 가중 기대값 출력."""
+    groups = weighted_expected_by_group(choices)
+    print(f"\n━━━ 평형 단위 분양가 가중 기대 당첨확률 (분양가 시나리오 확률 가중) ━━━")
+    for g in groups:
+        if len(g["members"]) == 1:
+            # 가격 시나리오 1개 — 가중 필요 없음
+            continue
+        print(f"\n  [{g['group']}] 가중 기대 = {_fmt_pct(g['weighted_p'])}")
+        for m in sorted(g["members"], key=lambda x: -x["prob"]):
+            print(
+                f"     P(실현)={m['prob']*100:>4.0f}% × P(당첨)={_fmt_pct(m['p_combined']):>8} "
+                f"|  {m['label']}"
+            )
+    # 가격 시나리오 1개짜리도 표시
+    print(f"\n  [기타 평형 (단일 분양가 시나리오)]")
+    for g in groups:
+        if len(g["members"]) == 1:
+            m = g["members"][0]
+            print(f"     P(당첨)={_fmt_pct(m['p_combined']):>8}  |  {m['label']}")
+
+
 if __name__ == "__main__":
     print("특공 유형 선택 + 평형 선택 + 중복 신청 기대 당첨 확률")
     print(f"  사용자 프로필 자동 반영 (gajeom.py ME):")
@@ -263,4 +334,5 @@ if __name__ == "__main__":
     for cname in COMPLEX_CONFIG:
         _print_complex_table(cname)
 
-    _print_top_ranked(choices, n=8)
+    _print_top_ranked(choices, n=10)
+    _print_weighted_groups(choices)

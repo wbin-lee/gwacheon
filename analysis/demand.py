@@ -59,21 +59,41 @@ from chance import (  # noqa: E402
 
 #
 # 과천 실측 벤치마크 (평형 단위 해당지역 경쟁률).
-# 주택형(A/B/C/D) 세분화는 공고 전 예측 불가라 적용 안 함 — 평형 평균 개념으로 보간.
+# 각 점에 '주택형 factor'(subtype) 기록 — 실측 당시 특정 주택형(A/F/D 등) 편향 제거용.
+# 보간 파이프라인: (1) subtype factor로 "평형 평균"으로 환산 → (2) PAV 단조화 → (3) log-보간.
 #
-BENCHMARKS_BY_SIZE: dict[SizeCategory, list[tuple[float, float, str]]] = {
+# tuple: (할인율, 원본경쟁률, subtype, 출처_라벨)
+BENCHMARKS_BY_SIZE: dict[SizeCategory, list[tuple[float, float, str, str]]] = {
     "under_60": [
-        (0.18,   15.0, "아델스타 59 해당지역 평균 (A/B/C 평균) 2025"),
-        (0.40,  228.0, "디에트르 59 단일 2024"),
+        (0.10,   25.0, "A", "프레스티어자이 59A 해당지역 2024"),
+        (0.18,   15.0, "",  "아델스타 59 평균 (A/B/C 평균) 2025"),
+        (0.40,  228.0, "",  "디에트르 59 단일 2024"),
     ],
     "60_to_85": [
-        (0.18,    3.7, "아델스타 84D 해당지역 2025 (84 평형 실측, 하한 추정)"),
-        (0.45,   37.0, "벨라르테 74A 해당지역 2020"),
+        (0.10,   26.0, "F", "프레스티어자이 84F 해당지역 2024"),
+        (0.18,    3.7, "D", "아델스타 84D 해당지역 2025"),
+        (0.45,   37.0, "A", "벨라르테 74A 해당지역 2020"),
     ],
     "over_85": [
-        (0.18,    5.0, "추정 — 아델스타 대형 미공급, 84 × 1.3 근사"),
-        (0.45,   20.0, "벨라르테 99 해당지역 평균 2020 (A 추정 27 + B 실측 13 평균)"),
+        # 프레스티어자이 99A(50.5)는 공급 2세대 편향 극대치라 제외. 벨라르테 99만 사용.
+        (0.45,   20.0, "", "벨라르테 99 해당지역 평균 2020"),
     ],
+}
+
+# 주택형 factor (평균 경쟁률 = 실측값 / factor). 실측 기반 역산:
+#   아델스타 59A/B/C 실측 19.6/13.2/11.7 (평균 14.8) → A 1.32, B 0.89, C 0.79
+#   아델스타 84D=3.7 vs 84 평균 추정 → D 0.35
+#   벨라르테 99A≈27, 99B=13 (평균 20) → A 1.35, B 0.65
+#   벨라르테 74A=37 vs 74 평균 추정 → A 1.30
+# F는 평면·구조 열위형(대개 C~D 사이). 보수적으로 0.70 (C급).
+SUBTYPE_FACTOR: dict[str, float] = {
+    "":  1.00,
+    "A": 1.30,
+    "B": 0.85,
+    "C": 0.70,
+    "D": 0.35,
+    "F": 0.70,
+    "T": 0.60,
 }
 
 # 참고 — 과천 모델 제외:
@@ -106,6 +126,10 @@ class PriceScenario:
 
 
 def _log_interp(points: list[tuple[float, float]], x: float) -> float:
+    if not points:
+        return 1.0
+    if len(points) == 1:
+        return points[0][1]
     xs = [p[0] for p in points]
     ys = [log(p[1]) for p in points]
     if x <= xs[0]:
@@ -119,10 +143,44 @@ def _log_interp(points: list[tuple[float, float]], x: float) -> float:
     return points[-1][1]
 
 
+def _monotonize(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """PAV(Pool Adjacent Violators) — 단조 증가 보장. 위반 쌍은 평균화."""
+    pts = sorted(points, key=lambda p: p[0])
+    if len(pts) <= 1:
+        return pts
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    while True:
+        idx = -1
+        for i in range(len(ys) - 1):
+            if ys[i] > ys[i + 1]:
+                idx = i
+                break
+        if idx < 0:
+            break
+        xs[idx] = (xs[idx] + xs[idx + 1]) / 2
+        ys[idx] = (ys[idx] + ys[idx + 1]) / 2
+        del xs[idx + 1]
+        del ys[idx + 1]
+    return list(zip(xs, ys))
+
+
+def _prepared_benchmark(size_category: SizeCategory) -> list[tuple[float, float]]:
+    """벤치마크 → (1) subtype factor 보정 → (2) PAV 단조화. 캐시 가능."""
+    raw = BENCHMARKS_BY_SIZE[size_category]
+    # subtype 편향 제거: 해당 주택형의 factor로 나눠 평형 평균 경쟁률로 환산
+    corrected = [(d, c / SUBTYPE_FACTOR.get(s, 1.0)) for (d, c, s, _) in raw]
+    return _monotonize(corrected)
+
+
 def estimate_competition_ratio(size_category: SizeCategory, discount_ratio: float) -> float:
-    """평형군별 해당지역 1순위 경쟁률 log-보간."""
-    points = [(p[0], p[1]) for p in BENCHMARKS_BY_SIZE[size_category]]
-    return _log_interp(points, discount_ratio)
+    """평형군별 해당지역 1순위 경쟁률.
+
+    1. 벤치마크 점에 subtype factor로 보정 (84D → 84 평균 등)
+    2. PAV 단조화 (할인율 증가에 따른 경쟁률 단조 증가 강제)
+    3. log-보간
+    """
+    return _log_interp(_prepared_benchmark(size_category), discount_ratio)
 
 
 def project_demand(p: PriceScenario) -> dict:
