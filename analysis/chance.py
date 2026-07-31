@@ -169,8 +169,7 @@ def simulate_special(s: SpecialScenario) -> dict:
 # --- 기본 시나리오 (수치는 가정 — 공고 확정 후 교체) -------------------------
 
 DEFAULT_SCENARIOS: list[Scenario] = [
-    Scenario(name="과천5단지 60~85㎡ (일반 200 가정)",   general_supply=200, size="60_to_85", region="speculation"),
-    Scenario(name="과천5단지 >85㎡ (일반 80 가정)",      general_supply=80,  size="over_85",  region="speculation"),
+    Scenario(name="과천5단지 84㎡ (일반 200 가정)",       general_supply=200, size="60_to_85", region="speculation"),
     Scenario(name="과천8·9단지 60~85㎡ (일반 400 가정)", general_supply=400, size="60_to_85", region="speculation"),
     Scenario(name="과천8·9단지 >85㎡ (일반 150 가정)",   general_supply=150, size="over_85",  region="speculation"),
     Scenario(name="과천10단지 60~85㎡ (일반 150 가정)",  general_supply=150, size="60_to_85", region="speculation"),

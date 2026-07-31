@@ -115,17 +115,15 @@ COMPLEX_CONFIG: dict = {
     },
     "과천5": {
         # 계획 1,242 / 조합원 800. 일반+특공 ~400 추정.
-        # 분양가 시나리오 확률: 저(13억)=30% / 고(16.5억)=70% — 과천8·9와 유사 가정
+        # 2026-06-12 조합장 인터뷰: 일반분양 전용 84㎡만 · 2026-12 공고 · 2027-01 일반분양
+        # 분양가: 주암장군마을(아델스타 24.46억)보다 높음, 평당 7천만원 중반 검토
         "special": {
-            "59":  {"sinhon": 8,  "saeng_choe": 5},
-            "84":  {"sinhon": 30, "saeng_choe": 20},
-            "115": {"sinhon": 10, "saeng_choe": 8},
+            "84":  {"sinhon": 40, "saeng_choe": 28},
         },
         "general": [
-            {"label": "59㎡",    "size_key": "59",  "size": "under_60", "supply": 10, "sale":  9.5, "market": 16.0, "prob": 1.00, "group": "과천5 59"},
-            {"label": "84㎡ 저", "size_key": "84",  "size": "60_to_85", "supply": 60, "sale": 13.0, "market": 22.0, "prob": 0.30, "group": "과천5 84"},
-            {"label": "84㎡ 고", "size_key": "84",  "size": "60_to_85", "supply": 60, "sale": 16.5, "market": 22.0, "prob": 0.70, "group": "과천5 84"},
-            {"label": "115㎡",   "size_key": "115", "size": "over_85",  "supply": 15, "sale": 18.0, "market": 28.0, "prob": 1.00, "group": "과천5 115"},
+            {"label": "84㎡ 저", "size_key": "84",  "size": "60_to_85", "supply": 200, "sale": 24.5, "market": 28.0, "prob": 0.10, "group": "과천5 84"},
+            {"label": "84㎡ 기본", "size_key": "84",  "size": "60_to_85", "supply": 200, "sale": 25.5, "market": 28.0, "prob": 0.55, "group": "과천5 84"},
+            {"label": "84㎡ 고", "size_key": "84",  "size": "60_to_85", "supply": 200, "sale": 26.5, "market": 28.0, "prob": 0.35, "group": "과천5 84"},
         ],
     },
     "과천10": {
